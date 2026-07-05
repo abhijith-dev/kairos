@@ -124,6 +124,7 @@ export interface ActiveExercise {
 export interface ActiveWorkout {
   id: string;
   name: string;
+  workoutDate: string;
   startTime: number;      // Date.now() ms
   pausedDuration: number; // total ms paused
   pausedAt: number | null;

@@ -1,11 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { Colors, BorderRadius, Typography, Spacing } from '@/constants/theme';
 
 interface BadgeProps {
   label: string;
   color?: string;
-  style?: object;
+  style?: StyleProp<ViewStyle>;
 }
 
 export const Badge: React.FC<BadgeProps> = ({
@@ -26,14 +26,17 @@ export const Badge: React.FC<BadgeProps> = ({
 
 const styles = StyleSheet.create({
   container: {
+    minHeight: 24,
     paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs,
+    paddingVertical: 3,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
     alignSelf: 'flex-start',
+    justifyContent: 'center',
   },
   label: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.medium,
+    lineHeight: Typography.sizes.xs + 2,
   },
 });

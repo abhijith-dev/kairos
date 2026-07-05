@@ -25,6 +25,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
 import { Colors, Typography, Spacing, BorderRadius, Shadows } from '@/constants/theme';
 import { useAppStore } from '@/store';
+import { Badge } from '@/components/ui/Badge';
 import { Note } from '@/types';
 
 const ACCENT = Colors.modules.notes;
@@ -104,12 +105,12 @@ const NoteModal: React.FC<NoteModalProps> = ({ note, onClose }) => {
           {note.tags.map((tag) => {
             const c = TAG_COLORS[tag] ?? Colors.primary;
             return (
-              <View
+              <Badge
                 key={tag}
-                style={[modalStyles.tagChip, { backgroundColor: `${c}22`, borderColor: `${c}55` }]}
-              >
-                <Text style={[modalStyles.tagText, { color: c }]}>{tag}</Text>
-              </View>
+                label={tag}
+                color={c}
+                style={modalStyles.tagChip}
+              />
             );
           })}
         </ScrollView>
@@ -200,12 +201,12 @@ const NoteCard: React.FC<NoteCardProps> = ({ note, index, onPress }) => {
             {note.tags.slice(0, 4).map((tag) => {
               const c = TAG_COLORS[tag] ?? Colors.primary;
               return (
-                <View
+                <Badge
                   key={tag}
-                  style={[styles.tagChip, { backgroundColor: `${c}22` }]}
-                >
-                  <Text style={[styles.tagText, { color: c }]}>{tag}</Text>
-                </View>
+                  label={tag}
+                  color={c}
+                  style={styles.tagChip}
+                />
               );
             })}
           </ScrollView>
@@ -394,12 +395,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     gap: Spacing.sm,
     paddingBottom: Spacing.xs,
+    alignItems: 'flex-start',
   },
   filterChip: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
   },
   filterChipText: { fontSize: Typography.sizes.sm, fontWeight: Typography.weights.medium },
   // Note card
@@ -434,13 +439,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: Spacing.xs,
   },
-  noteTagsRow: { gap: 4, flexDirection: 'row' },
+  noteTagsRow: { gap: 6, flexDirection: 'row', flexShrink: 1, paddingRight: Spacing.sm },
   tagChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.sm,
+    maxWidth: 120,
   },
-  tagText: { fontSize: Typography.sizes.xs, fontWeight: Typography.weights.medium },
   noteTime: { fontSize: Typography.sizes.xs, color: Colors.text.tertiary },
   // Empty state
   emptyState: {
@@ -506,12 +508,8 @@ const modalStyles = StyleSheet.create({
     paddingBottom: Spacing.sm,
   },
   tagChip: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
+    maxWidth: 160,
   },
-  tagText: { fontSize: Typography.sizes.xs, fontWeight: Typography.weights.medium },
   timestamp: {
     paddingHorizontal: Spacing.md,
     fontSize: Typography.sizes.xs,

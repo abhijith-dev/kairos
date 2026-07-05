@@ -7,6 +7,11 @@ import {
   RefreshControl,
   StyleSheet,
   ListRenderItemInfo,
+  Modal,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
@@ -45,6 +50,10 @@ function getDeadlineInfo(targetDate: string): { label: string; urgent: boolean }
   if (days === 0) return { label: 'Due today', urgent: true };
   if (days <= 14) return { label: `${days}d left`, urgent: true };
   return { label: format(new Date(targetDate), 'MMM d, yyyy'), urgent: false };
+}
+
+function formatDateInput(value: Date): string {
+  return format(value, 'yyyy-MM-dd');
 }
 
 // ─── SkeletonCard ─────────────────────────────────────────────────────────────
@@ -225,12 +234,127 @@ const EmptyState: React.FC = () => (
   </View>
 );
 
+interface GoalComposerProps {
+  visible: boolean;
+  onClose: () => void;
+  onCreate: (goal: Goal) => Promise<void>;
+}
+
+const GoalComposer: React.FC<GoalComposerProps> = ({ visible, onClose, onCreate }) => {
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('Personal');
+  const [targetDate, setTargetDate] = useState(formatDateInput(new Date(Date.now() + 1000 * 60 * 60 * 24 * 30)));
+  const [progress, setProgress] = useState('0');
+
+  const resetAndClose = () => {
+    setTitle('');
+    setDescription('');
+    setCategory('Personal');
+    setTargetDate(formatDateInput(new Date(Date.now() + 1000 * 60 * 60 * 24 * 30)));
+    setProgress('0');
+    onClose();
+  };
+
+  const handleCreate = async () => {
+    const trimmedTitle = title.trim();
+    const trimmedDescription = description.trim();
+    const trimmedCategory = category.trim();
+    const trimmedTargetDate = targetDate.trim();
+    const parsedProgress = Number(progress);
+
+    if (!trimmedTitle || !trimmedDescription || !trimmedCategory || !trimmedTargetDate) {
+      Alert.alert('Missing info', 'Title, description, category, and target date are required.');
+      return;
+    }
+
+    if (Number.isNaN(parsedProgress) || parsedProgress < 0 || parsedProgress > 100) {
+      Alert.alert('Invalid progress', 'Progress must be between 0 and 100.');
+      return;
+    }
+
+    await onCreate({
+      id: `g_${Date.now()}`,
+      title: trimmedTitle,
+      description: trimmedDescription,
+      targetDate: trimmedTargetDate,
+      progress: parsedProgress,
+      category: trimmedCategory,
+      completed: parsedProgress >= 100,
+      milestones: [],
+    });
+
+    resetAndClose();
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={resetAndClose}>
+      <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalShell}
+        >
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>New Goal</Text>
+            <TextInput
+              style={styles.input}
+              value={title}
+              onChangeText={setTitle}
+              placeholder="Title"
+              placeholderTextColor={Colors.text.tertiary}
+            />
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Description"
+              placeholderTextColor={Colors.text.tertiary}
+              multiline
+            />
+            <TextInput
+              style={styles.input}
+              value={category}
+              onChangeText={setCategory}
+              placeholder="Category"
+              placeholderTextColor={Colors.text.tertiary}
+            />
+            <TextInput
+              style={styles.input}
+              value={targetDate}
+              onChangeText={setTargetDate}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={Colors.text.tertiary}
+            />
+            <TextInput
+              style={styles.input}
+              value={progress}
+              onChangeText={setProgress}
+              placeholder="Progress 0-100"
+              placeholderTextColor={Colors.text.tertiary}
+              keyboardType="number-pad"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.secondaryBtn} onPress={resetAndClose}>
+                <Text style={styles.secondaryBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.primaryBtn} onPress={handleCreate}>
+                <Text style={styles.primaryBtnText}>Create</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
+  );
+};
+
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function GoalsScreen() {
-  const { goals, toggleGoalComplete } = useAppStore();
+  const { goals, toggleGoalComplete, addGoal } = useAppStore();
   const [refreshing, setRefreshing] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
+  const [showComposer, setShowComposer] = useState(false);
 
   const activeGoals = goals.filter((g) => !g.completed);
   const completedGoals = goals.filter((g) => g.completed);
@@ -268,6 +392,12 @@ export default function GoalsScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <GoalComposer
+        visible={showComposer}
+        onClose={() => setShowComposer(false)}
+        onCreate={addGoal}
+      />
+
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Goals</Text>
@@ -307,7 +437,7 @@ export default function GoalsScreen() {
       )}
 
       {/* FAB */}
-      <TouchableOpacity style={styles.fab} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.fab} activeOpacity={0.85} onPress={() => setShowComposer(true)}>
         <Ionicons name="add" size={28} color={Colors.text.primary} />
       </TouchableOpacity>
     </SafeAreaView>
@@ -416,6 +546,67 @@ const styles = StyleSheet.create({
     color: Colors.text.secondary,
   },
   emptySub: { fontSize: Typography.sizes.md, color: Colors.text.tertiary },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(7, 10, 20, 0.62)',
+    justifyContent: 'center',
+    padding: Spacing.md,
+  },
+  modalShell: { width: '100%' },
+  modalCard: {
+    backgroundColor: Colors.card,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: Spacing.sm,
+    ...Shadows.lg,
+  },
+  modalTitle: {
+    fontSize: Typography.sizes.xl,
+    fontWeight: Typography.weights.bold,
+    color: Colors.text.primary,
+  },
+  input: {
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    color: Colors.text.primary,
+  },
+  textArea: {
+    minHeight: 88,
+    textAlignVertical: 'top',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
+  secondaryBtn: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  secondaryBtnText: {
+    color: Colors.text.secondary,
+    fontWeight: Typography.weights.semibold,
+  },
+  primaryBtn: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.primary,
+  },
+  primaryBtnText: {
+    color: Colors.text.primary,
+    fontWeight: Typography.weights.semibold,
+  },
   // FAB
   fab: {
     position: 'absolute',

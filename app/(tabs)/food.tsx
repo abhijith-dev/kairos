@@ -36,7 +36,6 @@ import { format, addDays, subDays, isAfter, startOfDay } from 'date-fns';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import { useAppStore } from '@/store';
 import { Meal, MealType, FoodItem } from '@/types';
-import { DUMMY_FOOD_ITEMS } from '@/constants/dummyData';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const ACCENT = Colors.modules.food; // #EC4899
@@ -387,10 +386,10 @@ const QuickAddSheet: React.FC<QuickAddSheetProps> = ({ mealType, onClose, onAdd 
   const filtered = useMemo(
     () =>
       query.trim()
-        ? DUMMY_FOOD_ITEMS.filter((f) =>
+        ? ([] as FoodItem[]).filter((f) =>
             f.name.toLowerCase().includes(query.toLowerCase()),
           )
-        : DUMMY_FOOD_ITEMS,
+        : [],
     [query],
   );
 

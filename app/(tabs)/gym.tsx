@@ -35,6 +35,7 @@ import { lineDataItem } from 'gifted-charts-core';
 import { format, subDays } from 'date-fns';
 
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import { fetchGymExerciseCatalog } from '@/services/exerciseCatalog';
 import { useAppStore } from '@/store';
 import {
   ActiveExercise,
@@ -44,7 +45,6 @@ import {
   PersonalRecord,
   WorkoutHistory,
 } from '@/types';
-import { DUMMY_GYM_EXERCISES } from '@/constants/dummyData';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const ACCENT = Colors.modules.gym; // #F97316
@@ -64,6 +64,18 @@ const SPLIT_NAMES = [
   'Push Day A', 'Pull Day A', 'Leg Day',
   'Push Day B', 'Pull Day B', 'Full Body', 'Rest Day',
 ];
+
+const WEEK_SPLIT = [
+  { day: 'Monday', workout: 'Legs', color: Colors.modules.gym, exercise: 'Squat, Romanian Deadlift, Leg Press' },
+  { day: 'Tuesday', workout: 'Chest & Triceps', color: Colors.modules.food, exercise: 'Bench Press, Incline Press, Tricep Pushdown' },
+  { day: 'Wednesday', workout: 'Back & Biceps', color: Colors.modules.goals, exercise: 'Deadlift, Row, Curl' },
+  { day: 'Thursday', workout: 'Shoulder & Mobility', color: Colors.modules.notes, exercise: 'Overhead Press, Lateral Raise, Mobility flow' },
+  { day: 'Friday', workout: 'Core, Abs', color: Colors.modules.money, exercise: 'Plank, Cable Crunch, Hanging Leg Raise' },
+  { day: 'Saturday', workout: 'Recovery', color: Colors.text.secondary, exercise: 'Walk, stretch, recover' },
+  { day: 'Sunday', workout: 'Boxing', color: Colors.modules.routine, exercise: 'Shadowboxing, bag rounds, conditioning' },
+];
+
+const MUSCLE_FILTERS: Array<'All' | MuscleGroup> = ['All', 'Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core'];
 
 const BURST_COLORS = [
   ACCENT,
@@ -87,6 +99,21 @@ function fmtTimer(s: number): string {
 function fmtDuration(s: number): string {
   const m = Math.floor(s / 60);
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function todayDateString(): string {
+  return format(new Date(), 'yyyy-MM-dd');
+}
+
+function weekDateForIndex(index: number): string {
+  const now = new Date();
+  const day = now.getDay();
+  const mondayOffset = day === 0 ? -6 : 1 - day;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() + mondayOffset);
+  const target = new Date(monday);
+  target.setDate(monday.getDate() + index);
+  return format(target, 'yyyy-MM-dd');
 }
 
 // ─── Particle (confetti burst) ────────────────────────────────────────────────
@@ -275,12 +302,50 @@ interface ExercisePickerModalProps {
 
 const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({ visible, onClose, onSelect }) => {
   const [query, setQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<'All' | MuscleGroup>('All');
+  const [catalog, setCatalog] = useState<GymExercise[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadCatalog = React.useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const items = await fetchGymExerciseCatalog();
+      setCatalog(items);
+    } catch {
+      setError('Could not load public workout catalog.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const closePicker = React.useCallback(() => {
+    setQuery('');
+    setActiveFilter('All');
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!visible || catalog.length > 0) return;
+    loadCatalog();
+  }, [visible, catalog.length, loadCatalog]);
+
+  const filteredExercises = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return catalog.filter((exercise) => {
+      const matchesFilter = activeFilter === 'All' || exercise.muscleGroup === activeFilter;
+      const matchesQuery = !q || [exercise.name, exercise.equipment, exercise.muscleGroup]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+      return matchesFilter && matchesQuery;
+    });
+  }, [activeFilter, catalog, query]);
 
   const sections = useMemo((): ExSection[] => {
-    const q = query.toLowerCase();
     const groups: Partial<Record<MuscleGroup, GymExercise[]>> = {};
-    DUMMY_GYM_EXERCISES
-      .filter((e) => !q || e.name.toLowerCase().includes(q) || e.equipment.toLowerCase().includes(q))
+    filteredExercises
       .forEach((e) => {
         if (!groups[e.muscleGroup]) groups[e.muscleGroup] = [];
         groups[e.muscleGroup]!.push(e);
@@ -288,14 +353,14 @@ const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({ visible, onCl
     return (Object.entries(groups) as [MuscleGroup, GymExercise[]][])
       .filter(([, d]) => d.length > 0)
       .map(([title, data]) => ({ title, data }));
-  }, [query]);
+  }, [filteredExercises]);
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet">
+    <Modal visible={visible} animationType="slide" onRequestClose={closePicker} presentationStyle="pageSheet">
       <View style={styles.pickerContainer}>
         <View style={styles.pickerHeader}>
           <Text style={styles.pickerTitle}>Choose Exercise</Text>
-          <TouchableOpacity onPress={onClose} hitSlop={8}>
+          <TouchableOpacity onPress={closePicker} hitSlop={8}>
             <Ionicons name="close" size={24} color={Colors.text.secondary} />
           </TouchableOpacity>
         </View>
@@ -310,13 +375,48 @@ const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({ visible, onCl
             autoFocus
           />
         </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          {MUSCLE_FILTERS.map((filter) => {
+            const active = filter === activeFilter;
+            const color = filter === 'All' ? ACCENT : MUSCLE_COLORS[filter];
+            return (
+              <TouchableOpacity
+                key={filter}
+                onPress={() => setActiveFilter(filter)}
+                style={[
+                  styles.filterChip,
+                  active
+                    ? { backgroundColor: `${color}22`, borderColor: color }
+                    : { backgroundColor: Colors.surface, borderColor: Colors.border },
+                ]}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.filterChipText, { color: active ? color : Colors.text.secondary }]}>{filter}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+        {loading ? (
+          <View style={styles.catalogState}>
+            <Ionicons name="reload" size={24} color={Colors.text.tertiary} />
+            <Text style={styles.catalogStateTitle}>Loading public workout catalog...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.catalogState}>
+            <Ionicons name="cloud-offline-outline" size={24} color={Colors.text.tertiary} />
+            <Text style={styles.catalogStateTitle}>{error}</Text>
+            <TouchableOpacity style={styles.retryBtn} onPress={loadCatalog} activeOpacity={0.8}>
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         <SectionList<GymExercise, ExSection>
           sections={sections}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <TouchableOpacity
               style={styles.pickerRow}
-              onPress={() => { onSelect(item); setQuery(''); onClose(); }}
+              onPress={() => { onSelect(item); closePicker(); }}
               activeOpacity={0.7}
             >
               <View style={{ flex: 1 }}>
@@ -334,6 +434,12 @@ const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({ visible, onCl
           contentContainerStyle={{ paddingBottom: 60 }}
           stickySectionHeadersEnabled={false}
           keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={loading || error ? null : (
+            <View style={styles.catalogState}>
+              <Ionicons name="barbell-outline" size={24} color={Colors.text.tertiary} />
+              <Text style={styles.catalogStateTitle}>No exercises match search</Text>
+            </View>
+          )}
         />
       </View>
     </Modal>
@@ -380,14 +486,39 @@ const LogTab: React.FC = () => {
 
   if (!currentWorkout) {
     return (
-      <View style={styles.emptyWorkout}>
-        <Ionicons name="barbell-outline" size={64} color={Colors.text.tertiary} />
-        <Text style={styles.emptyWorkoutTitle}>Ready to Train?</Text>
-        <Text style={styles.emptyWorkoutSub}>Suggested: {todayName}</Text>
-        <TouchableOpacity style={styles.startBtn} onPress={() => startWorkout(todayName)} activeOpacity={0.85}>
-          <Text style={styles.startBtnText}>Start Workout</Text>
-        </TouchableOpacity>
-      </View>
+      <ScrollView contentContainerStyle={styles.splitEntryScreen} showsVerticalScrollIndicator={false}>
+        <View style={styles.entryHero}>
+          <Text style={styles.entryKicker}>Add workout</Text>
+          <Text style={styles.entryTitle}>Pick split, open builder</Text>
+          <Text style={styles.entrySub}>Tap any day card. Workout screen opens with that split and date.</Text>
+        </View>
+
+        <View style={styles.entryTodayPill}>
+          <Text style={styles.entryTodayLabel}>Today</Text>
+          <Text style={styles.entryTodayValue}>{todayName}</Text>
+        </View>
+
+        <View style={styles.splitGrid}>
+          {WEEK_SPLIT.map((item, index) => {
+            const workoutDate = weekDateForIndex(index);
+            return (
+              <TouchableOpacity
+                key={item.day}
+                style={[styles.splitCard, { borderLeftColor: item.color }]}
+                activeOpacity={0.85}
+                onPress={() => startWorkout(`${item.day} - ${item.workout}`, workoutDate)}
+              >
+                <Text style={styles.splitDay}>{item.day}</Text>
+                <Text style={[styles.splitWorkout, { color: item.color }]}>{item.workout}</Text>
+                <Text style={styles.splitExercise} numberOfLines={2}>{item.exercise}</Text>
+                <Text style={styles.splitAction}>
+                  Open builder
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </ScrollView>
     );
   }
 
@@ -423,6 +554,10 @@ const LogTab: React.FC = () => {
               <Ionicons name="create-outline" size={16} color={Colors.text.tertiary} />
             </TouchableOpacity>
           )}
+
+          <Text style={styles.workoutDateLabel}>
+            {format(new Date(`${currentWorkout.workoutDate}T00:00:00`), 'EEEE, MMM d')}
+          </Text>
 
           <Text style={styles.timerDisplay}>{fmtTimer(elapsed)}</Text>
           {currentWorkout.isPaused && <Text style={styles.pausedLabel}>PAUSED</Text>}
@@ -567,6 +702,7 @@ const WorkoutHistoryCard: React.FC<WorkoutHistoryCardProps> = ({ workout, onCopy
         <View style={{ flex: 1 }}>
           <Text style={styles.histCardName}>{workout.name}</Text>
           <View style={styles.histMeta}>
+            <Text style={styles.histMetaText}>📅 {format(new Date(`${workout.date}T00:00:00`), 'EEE, MMM d')}</Text>
             <Text style={styles.histMetaText}>⏱ {fmtDuration(workout.durationSeconds)}</Text>
             <Text style={styles.histMetaText}>🏋️ {workout.totalVolume.toLocaleString()}kg</Text>
             <Text style={styles.histMetaText}>💪 {workout.exercises.length} exercises</Text>
@@ -774,6 +910,33 @@ const styles = StyleSheet.create({
   tabBarText: { fontSize: Typography.sizes.sm, fontWeight: Typography.weights.semibold, color: Colors.text.secondary },
   tabBarTextActive: { color: '#FFF' },
 
+  splitCard: {
+    minWidth: 150,
+    flex: 1,
+    backgroundColor: Colors.card,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderLeftWidth: 3,
+    padding: Spacing.md,
+    gap: 6,
+    ...Shadows.sm,
+  },
+  splitDay: { fontSize: Typography.sizes.xs, fontWeight: Typography.weights.semibold, color: Colors.text.tertiary, textTransform: 'uppercase', letterSpacing: 0.5 },
+  splitWorkout: { fontSize: Typography.sizes.md, fontWeight: Typography.weights.bold },
+  splitExercise: { fontSize: Typography.sizes.xs, color: Colors.text.secondary, lineHeight: Typography.sizes.xs * 1.4 },
+  splitAction: { fontSize: Typography.sizes.xs, fontWeight: Typography.weights.semibold, color: Colors.text.primary, marginTop: 2 },
+
+  splitEntryScreen: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, paddingBottom: Spacing.xl, gap: Spacing.md },
+  entryHero: { gap: 6, marginBottom: Spacing.xs },
+  entryKicker: { fontSize: Typography.sizes.xs, fontWeight: Typography.weights.semibold, color: ACCENT, textTransform: 'uppercase', letterSpacing: 0.8 },
+  entryTitle: { fontSize: Typography.sizes.xxl, fontWeight: Typography.weights.bold, color: Colors.text.primary },
+  entrySub: { fontSize: Typography.sizes.md, color: Colors.text.secondary, lineHeight: Typography.sizes.md * 1.4 },
+  entryTodayPill: { alignSelf: 'flex-start', paddingHorizontal: Spacing.md, paddingVertical: 8, borderRadius: BorderRadius.full, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, flexDirection: 'row', gap: 8, alignItems: 'center' },
+  entryTodayLabel: { fontSize: Typography.sizes.xs, fontWeight: Typography.weights.semibold, color: Colors.text.tertiary, textTransform: 'uppercase' },
+  entryTodayValue: { fontSize: Typography.sizes.sm, fontWeight: Typography.weights.semibold, color: Colors.text.primary },
+  splitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+
   // Log – empty state
   emptyWorkout: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.xl },
   emptyWorkoutTitle: { fontSize: Typography.sizes.xl, fontWeight: Typography.weights.bold, color: Colors.text.primary, marginTop: Spacing.sm },
@@ -794,6 +957,7 @@ const styles = StyleSheet.create({
     ...Shadows.md,
   },
   workoutNameDisplay: { fontSize: Typography.sizes.xl, fontWeight: Typography.weights.bold, color: Colors.text.primary },
+  workoutDateLabel: { fontSize: Typography.sizes.xs, color: Colors.text.secondary, marginTop: 4, marginBottom: Spacing.sm },
   workoutNameInput: {
     fontSize: Typography.sizes.xl,
     fontWeight: Typography.weights.bold,
@@ -888,6 +1052,13 @@ const styles = StyleSheet.create({
   pickerTitle: { fontSize: Typography.sizes.xl, fontWeight: Typography.weights.bold, color: Colors.text.primary },
   pickerSearch: { flexDirection: 'row', alignItems: 'center', marginHorizontal: Spacing.md, marginBottom: Spacing.sm, backgroundColor: Colors.card, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: Spacing.sm, height: 44 },
   pickerSearchInput: { flex: 1, fontSize: Typography.sizes.md, color: Colors.text.primary },
+  filterRow: { paddingHorizontal: Spacing.md, gap: Spacing.sm, paddingBottom: Spacing.sm },
+  filterChip: { paddingHorizontal: Spacing.md, paddingVertical: 8, borderRadius: BorderRadius.full, borderWidth: 1 },
+  filterChipText: { fontSize: Typography.sizes.sm, fontWeight: Typography.weights.semibold },
+  catalogState: { alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: Spacing.lg, paddingHorizontal: Spacing.md },
+  catalogStateTitle: { fontSize: Typography.sizes.sm, color: Colors.text.secondary, textAlign: 'center' },
+  retryBtn: { paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  retryBtnText: { fontSize: Typography.sizes.sm, fontWeight: Typography.weights.semibold, color: Colors.text.primary },
   pickerSectionHead: { paddingHorizontal: Spacing.md, paddingVertical: 6, borderLeftWidth: 3, marginLeft: Spacing.md, marginTop: Spacing.sm, marginBottom: 2 },
   pickerSectionTitle: { fontSize: Typography.sizes.xs, fontWeight: Typography.weights.semibold, textTransform: 'uppercase', letterSpacing: 0.6 },
   pickerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.md, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.border },
